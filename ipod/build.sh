@@ -1,0 +1,26 @@
+#!/bin/sh
+# Compila la app para iOS 6 (armv7) desde Linux: genera out/MiMusica.deb y out/MiMusica.ipa
+set -e
+cd "$(dirname "$0")"
+mkdir -p .tools out
+curl -fsSL -o .tools/tc.tar.xz https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz
+tar -C .tools -xf .tools/tc.tar.xz
+[ -d .tools/sdks ] || git clone -q --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks .tools/sdks
+git -C .tools/sdks sparse-checkout set iPhoneOS9.3.sdk
+BIN="$PWD/.tools/linux/iphone/bin"
+
+APP=out/Payload/MiMusica.app
+rm -rf out/Payload out/deb && mkdir -p "$APP"
+"$BIN/clang" -target armv7-apple-ios6.0 -isysroot "$PWD/.tools/sdks/iPhoneOS9.3.sdk" \
+  -fobjc-arc -Os -Wall -Wunguarded-availability -Werror=unguarded-availability -Wno-deprecated-declarations \
+  *.m -framework UIKit -framework Foundation -framework CoreGraphics -framework QuartzCore \
+  -framework AVFoundation -framework MediaPlayer -o "$APP/MiMusica"
+cp Info.plist res/*.png "$APP/"
+"$BIN/ldid" -S "$APP/MiMusica"
+
+(cd out && rm -f MiMusica.ipa && zip -qr MiMusica.ipa Payload)
+
+mkdir -p out/deb/DEBIAN out/deb/Applications
+cp -r "$APP" out/deb/Applications/
+printf 'Package: com.santi.mimusica\nName: Mi Musica\nVersion: 1.0\nArchitecture: iphoneos-arm\nMaintainer: Santi\nSection: Multimedia\nDescription: Reproductor de musica\n' > out/deb/DEBIAN/control
+dpkg-deb --root-owner-group -Zgzip -b out/deb out/MiMusica.deb
