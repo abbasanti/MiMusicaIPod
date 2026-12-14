@@ -1,0 +1,34 @@
+name: Compilar
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -r pc/requirements.txt
+      - run: python pc/build.py
+      - run: sh pc/appimage.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: MiMusica-linux, path: MiMusica-x86_64.AppImage }
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -r pc/requirements.txt
+      - run: python pc/build.py
+      - uses: actions/upload-artifact@v4
+        with: { name: MiMusica-windows, path: dist/MiMusica.exe }
+  ipod:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libz3-dev libxml2 libncurses5
+      - run: sh ipod/build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: MiMusica-ipod, path: 'ipod/out/MiMusica.*' }
