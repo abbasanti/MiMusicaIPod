@@ -7,6 +7,12 @@ curl -fsSL -o .tools/tc.tar.xz https://github.com/L1ghtmann/llvm-project/release
 tar -C .tools -xf .tools/tc.tar.xz
 [ -d .tools/sdks ] || git clone -q --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks .tools/sdks
 git -C .tools/sdks sparse-checkout set iPhoneOS9.3.sdk
+
+# A este SDK le falta una librería que libSystem menciona: se agrega una vacía
+# para que el enlazador no se corte. La app no usa nada de ella.
+printf '%s\n' '---' 'archs: [ armv7, armv7s, arm64 ]' 'platform: ios' \
+  'install-name: /usr/lib/system/liblaunch.dylib' 'current-version: 1' \
+  'compatibility-version: 1' '...' > .tools/sdks/iPhoneOS9.3.sdk/usr/lib/system/liblaunch.tbd
 BIN="$PWD/.tools/linux/iphone/bin"
 
 APP=out/Payload/MiMusica.app
