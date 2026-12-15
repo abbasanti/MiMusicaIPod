@@ -282,12 +282,57 @@ static void Post(NSString *name) {
 }
 - (void)fetchNext:(NSMutableArray *)missing total:(NSUInteger)total {
     if (!missing.count) {
-        [self finish:total ? [NSString stringWithFormat:@"Listo: %lu canciones nuevas", (unsigned long)total] : @"Ya tenés todas las canciones"];
+        [self syncPlaylistsThen:^(NSUInteger lists) {
+            if (!total && !lists) {
+                [self finish:@"Ya tenés todo lo que tiene la otra app"];
+            } else {
+                [self finish:[NSString stringWithFormat:@"Listo: %lu canciones y %lu playlists nuevas",
+                    (unsigned long)total, (unsigned long)lists]];
+            }
+        }];
         return;
     }
     NSDictionary *song = [missing objectAtIndex:0];
     [missing removeObjectAtIndex:0];
     [self fetch:song then:^{ [self fetchNext:missing total:total]; }];
+}
+/* Las playlists son opcionales: la app de la compu no las manda (responde 404) y se sigue sin ellas. */
+- (void)syncPlaylistsThen:(void (^)(NSUInteger lists))then {
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"http://%@:8765/playlists?code=%@",
+        [d stringForKey:@"address"], [d stringForKey:@"code"]]];
+    if (!url) {
+        then(0);
+        return;
+    }
+    [Connection sendAsynchronousRequest:[Request requestWithURL:url] queue:[NSOperationQueue mainQueue]
+                      completionHandler:^(NSURLResponse *response, NSData *data, NSError *error) {
+        id lists = ([(NSHTTPURLResponse *)response statusCode] == 200 && data) ? [self json:data] : nil;
+        if (![lists isKindOfClass:[NSArray class]]) {
+            then(0);
+            return;
+        }
+        Store *store = [Store shared];
+        NSUInteger created = 0;
+        for (NSDictionary *item in lists) {
+            NSString *name = [item objectForKey:@"name"];
+            NSArray *ids = [item objectForKey:@"ids"];
+            if (![name isKindOfClass:[NSString class]] || !name.length || ![ids isKindOfClass:[NSArray class]]) continue;
+            NSMutableDictionary *target = nil;
+            for (NSMutableDictionary *p in store.playlists) if ([[p objectForKey:@"name"] isEqual:name]) target = p;
+            if (!target) {
+                target = [NSMutableDictionary dictionaryWithObjectsAndKeys:name, @"name", [NSMutableArray array], @"ids", nil];
+                [store.playlists addObject:target];
+                created++;
+            }
+            NSMutableArray *mine = [target objectForKey:@"ids"];
+            for (NSString *songId in ids)
+                if ([songId isKindOfClass:[NSString class]] && [store song:songId] && ![mine containsObject:songId])
+                    [mine addObject:songId];
+        }
+        [store save];
+        then(created);
+    }];
 }
 - (void)syncAll {
     if (![self start]) return;
