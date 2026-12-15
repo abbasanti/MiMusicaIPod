@@ -98,6 +98,17 @@ class Library:
         tmp.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self.folder / name)
 
+    def clear(self):
+        """Borra las canciones y la lista. Conserva config.json (el código del iPod)."""
+        with self.lock:
+            for f in self.folder.iterdir():
+                if f.suffix in (".m4a", ".jpg") or f.name in ("songs.json", "songs.json.tmp"):
+                    try:
+                        f.unlink()
+                    except OSError:
+                        pass
+            self.songs = []
+
     def add(self, url):
         with self.lock:
             job = str(len(self.jobs) + 1)
@@ -194,6 +205,7 @@ def main():
     root.configure(bg="#610002", padx=18, pady=14)
     try:
         library = Library(DATA)
+        library.clear()  # por si la vez anterior no se cerró bien
         server = ThreadingHTTPServer(("0.0.0.0", PORT), handler_for(library))
     except OSError as error:
         root.withdraw()
@@ -232,6 +244,11 @@ def main():
             listing.insert("end", *rows)
         root.after(500, refresh)
 
+    def close():
+        library.clear()
+        root.destroy()
+
+    root.protocol("WM_DELETE_WINDOW", close)
     refresh()
     root.mainloop()
 
