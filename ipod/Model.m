@@ -4,6 +4,12 @@ NSString * const LibraryChanged = @"LibraryChanged";
 NSString * const PlayerChanged = @"PlayerChanged";
 NSString * const SyncChanged = @"SyncChanged";
 
+// En iOS 6 estas clases de red están en Foundation, pero el SDK 9.3 las ubica en
+// CFNetwork. Se buscan al ejecutar para que la app no dependa del lugar.
+#define Connection ((Class)NSClassFromString(@"NSURLConnection"))
+#define Request ((Class)NSClassFromString(@"NSURLRequest"))
+#define MutableRequest ((Class)NSClassFromString(@"NSMutableURLRequest"))
+
 static void Post(NSString *name) {
     [[NSNotificationCenter defaultCenter] postNotificationName:name object:nil];
 }
@@ -217,12 +223,12 @@ static void Post(NSString *name) {
         [self finish:@"Completá la dirección y el código en Ajustes"];
         return;
     }
-    NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringCacheData timeoutInterval:60];
+    NSMutableURLRequest *r = [MutableRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringCacheData timeoutInterval:60];
     if (body) {
         r.HTTPMethod = @"POST";
         r.HTTPBody = [body dataUsingEncoding:NSUTF8StringEncoding];
     }
-    [NSURLConnection sendAsynchronousRequest:r queue:[NSOperationQueue mainQueue]
+    [Connection sendAsynchronousRequest:r queue:[NSOperationQueue mainQueue]
                            completionHandler:^(NSURLResponse *response, NSData *data, NSError *error) {
         NSInteger status = [(NSHTTPURLResponse *)response statusCode];
         if (status == 200) then(data);
@@ -242,7 +248,7 @@ static void Post(NSString *name) {
         NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
         NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"http://%@:8765/cover/%@?code=%@",
             [d stringForKey:@"address"], songId, [d stringForKey:@"code"]]];
-        [NSURLConnection sendAsynchronousRequest:[NSURLRequest requestWithURL:url] queue:[NSOperationQueue mainQueue]
+        [Connection sendAsynchronousRequest:[Request requestWithURL:url] queue:[NSOperationQueue mainQueue]
                                completionHandler:^(NSURLResponse *response, NSData *cover, NSError *error) {
             BOOL ok = [(NSHTTPURLResponse *)response statusCode] == 200;
             [[Store shared] addSong:song audio:audio cover:ok ? cover : nil];
