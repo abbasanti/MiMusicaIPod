@@ -11,9 +11,19 @@ BIN="$PWD/.tools/linux/iphone/bin"
 
 APP=out/Payload/MiMusica.app
 rm -rf out/Payload out/deb && mkdir -p "$APP"
-"$BIN/clang" -target armv7-apple-ios6.0 -isysroot "$PWD/.tools/sdks/iPhoneOS9.3.sdk" \
-  -fobjc-arc -Os -Wall -Wunguarded-availability -Werror=unguarded-availability -Wno-deprecated-declarations \
-  *.m -framework UIKit -framework Foundation -framework CoreGraphics -framework QuartzCore \
+SDK="$PWD/.tools/sdks/iPhoneOS9.3.sdk"
+TARGET=armv7-apple-ios6.0
+
+# Compilar y enlazar por separado: si se enlaza con -fobjc-arc, clang pide
+# libarclite, que este compilador no trae y que iOS 6 no necesita para esta app.
+rm -rf out/obj && mkdir -p out/obj
+for f in *.m; do
+  "$BIN/clang" -target $TARGET -isysroot "$SDK" -fobjc-arc -Os -Wall \
+    -Wunguarded-availability -Werror=unguarded-availability -Wno-deprecated-declarations \
+    -c "$f" -o "out/obj/${f%.m}.o"
+done
+"$BIN/clang" -target $TARGET -isysroot "$SDK" out/obj/*.o -lobjc \
+  -framework UIKit -framework Foundation -framework CoreGraphics -framework QuartzCore \
   -framework AVFoundation -framework MediaPlayer -o "$APP/MiMusica"
 cp Info.plist res/*.png "$APP/"
 "$BIN/ldid" -S "$APP/MiMusica"
