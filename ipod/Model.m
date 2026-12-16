@@ -191,6 +191,7 @@ static void Post(NSString *name) {
 @implementation Sync {
     BOOL _busy;
     UIBackgroundTaskIdentifier _task;
+    NSMutableArray *_failures;
 }
 + (Sync *)shared {
     static Sync *s;
@@ -242,15 +243,28 @@ static void Post(NSString *name) {
 }
 - (void)fetch:(NSDictionary *)song then:(void (^)(void))then {
     NSString *songId = [song objectForKey:@"id"];
-    [self say:[NSString stringWithFormat:@"Pasando: %@", [song objectForKey:@"title"]]];
-    [self request:[@"audio/" stringByAppendingString:songId] query:nil body:nil then:^(NSData *audio) {
+    NSString *title = [song objectForKey:@"title"] ?: @"?";
+    [self say:[NSString stringWithFormat:@"Pasando: %@", title]];
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    NSURL *audioURL = [NSURL URLWithString:[NSString stringWithFormat:@"http://%@:8765/audio/%@?code=%@",
+        [d stringForKey:@"address"], songId, [d stringForKey:@"code"]]];
+    if (!audioURL) { [_failures addObject:title]; then(); return; }
+    // Convertir una canción en el celular puede tardar: se espera hasta 3 minutos.
+    NSMutableURLRequest *r = [MutableRequest requestWithURL:audioURL cachePolicy:NSURLRequestReloadIgnoringCacheData timeoutInterval:180];
+    [Connection sendAsynchronousRequest:r queue:[NSOperationQueue mainQueue]
+                      completionHandler:^(NSURLResponse *response, NSData *audio, NSError *error) {
+        if ([(NSHTTPURLResponse *)response statusCode] != 200 || !audio.length) {
+            // Esta canción falló: se anota y se sigue con las demás.
+            [_failures addObject:title];
+            then();
+            return;
+        }
         // La portada es opcional: si no está, se guarda igual.
-        NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
         NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"http://%@:8765/cover/%@?code=%@",
             [d stringForKey:@"address"], songId, [d stringForKey:@"code"]]];
         [Connection sendAsynchronousRequest:[Request requestWithURL:url] queue:[NSOperationQueue mainQueue]
-                               completionHandler:^(NSURLResponse *response, NSData *cover, NSError *error) {
-            BOOL ok = [(NSHTTPURLResponse *)response statusCode] == 200;
+                          completionHandler:^(NSURLResponse *cresponse, NSData *cover, NSError *cerror) {
+            BOOL ok = [(NSHTTPURLResponse *)cresponse statusCode] == 200;
             [[Store shared] addSong:song audio:audio cover:ok ? cover : nil];
             then();
         }];
@@ -262,7 +276,10 @@ static void Post(NSString *name) {
         NSString *state = [info objectForKey:@"state"];
         if ([state isEqual:@"done"]) {
             NSDictionary *song = [info objectForKey:@"song"];
-            [self fetch:song then:^{ [self finish:[@"Guardada: " stringByAppendingString:[song objectForKey:@"title"]]]; }];
+            [self fetch:song then:^{
+                [self finish:_failures.count ? @"No se pudo traer la canción desde la compu"
+                    : [@"Guardada: " stringByAppendingString:[song objectForKey:@"title"]]];
+            }];
         } else if ([state isEqual:@"error"]) {
             [self finish:[NSString stringWithFormat:@"Error: %@", [info objectForKey:@"message"]]];
         } else {
@@ -275,6 +292,7 @@ static void Post(NSString *name) {
 }
 - (void)download:(NSString *)url {
     if (![self start]) return;
+    _failures = [NSMutableArray array];
     [self say:@"Pidiendo la canción a la compu…"];
     [self request:@"download" query:nil body:url then:^(NSData *data) {
         [self poll:[[self json:data] objectForKey:@"job"]];
@@ -283,12 +301,16 @@ static void Post(NSString *name) {
 - (void)fetchNext:(NSMutableArray *)missing total:(NSUInteger)total {
     if (!missing.count) {
         [self syncPlaylistsThen:^(NSUInteger lists) {
-            if (!total && !lists) {
-                [self finish:@"Ya tenés todo lo que tiene la otra app"];
-            } else {
-                [self finish:[NSString stringWithFormat:@"Listo: %lu canciones y %lu playlists nuevas",
-                    (unsigned long)total, (unsigned long)lists]];
+            NSUInteger ok = total - MIN(total, _failures.count);
+            NSString *text;
+            if (!total && !lists) text = @"Ya tenés todo lo que tiene la otra app";
+            else text = [NSString stringWithFormat:@"Listo: %lu canciones y %lu playlists nuevas",
+                (unsigned long)ok, (unsigned long)lists];
+            if (_failures.count) {
+                text = [text stringByAppendingFormat:@". No se pudieron pasar %lu: %@",
+                    (unsigned long)_failures.count, [_failures componentsJoinedByString:@", "]];
             }
+            [self finish:text];
         }];
         return;
     }
@@ -336,6 +358,7 @@ static void Post(NSString *name) {
 }
 - (void)syncAll {
     if (![self start]) return;
+    _failures = [NSMutableArray array];
     [self say:@"Buscando canciones en la compu…"];
     [self request:@"songs" query:nil body:nil then:^(NSData *data) {
         NSMutableArray *missing = [NSMutableArray array];
